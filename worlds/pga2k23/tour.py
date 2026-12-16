@@ -45,10 +45,13 @@ class Season:
         self.checked = set()
         self.done = False
         self.last = ""
+        self.frozen_cup = self.last_event = None
         self.new_year()
 
     def new_year(self):
         self.year += 1
+        self.completed = 0
+        self.wins = [0]*12
         self.points = [0] * 12
         self.field = list(range(12))
         self.index = 0
@@ -88,7 +91,6 @@ class Season:
                 f"   Event {sum(self.scores):+d}   Majors {len(self.majors)}/4")
 
     def record(self, delta):
-        from random import Random
         if self.done or type(delta) is not int or not -5 <= delta <= 99:
             raise ValueError("Invalid score or finished season")
         e = self.event
@@ -96,18 +98,16 @@ class Season:
         self.scores.append(delta)
         if len(self.scores) < self.holes * self.rounds:
             return
-        rng = Random(f"{self.config['seed']}:{self.year}:{e}")
+        from .boards import results, cup
         total = sum(self.scores)
-        scores = {p: sum(rng.choice((-1, 0, 0, 0, 1)) + self.config["opponent_difficulty"] * -1 + 1
-                         for _ in range(len(self.scores)//3)) for p in self.field}
-        scores[0] = total
-        if e == 10:
-            for p, bonus in zip(self.standings(), (2, 1, 0)):
-                scores[p] -= bonus
-        order = sorted(self.field, key=lambda p: (scores[p], p))
+        self.last_event, order, scores = results(self)
+        self.completed += 1
+        self.wins[order[0]] += 1
         rank = order.index(0)
         for i, p in enumerate(order):
             self.points[p] += POINTS[i] * (3 if e >= 8 else 1)
+        if e == 10:
+            self.frozen_cup = cup(self, order, True)
         if e < 4 and rank == 0:
             self.majors.add(e)
         self.last = (f"{EVENTS[e][0]} {total:+d} | Place {rank+1}/{len(order)} | "

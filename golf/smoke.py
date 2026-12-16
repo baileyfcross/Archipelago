@@ -39,7 +39,7 @@ async def play():
         ctx.run_gui()
     try:
         cmd = GolfCommands(ctx)
-        for _ in range(200):
+        for _ in range(900):
             if ctx.season.done:
                 break
             await wait_for(ctx.can_score)
@@ -54,7 +54,7 @@ async def play():
             await wait_for(lambda: len(ctx.history) > count)
             assert not ctx.season.done or not ctx.missing_locations or len(ctx.missing_locations) == 1
         await wait_for(ctx.can_finish)
-        assert len(ctx.checked_locations) == (36 if ctx.season.slam else 81)
+        assert len(ctx.checked_locations) == len(ctx.server_locations)
         if gui:
             ctx.ui.action.dispatch("on_release")
         else:

@@ -1,4 +1,5 @@
 import asyncio
+from . import reader
 import logging
 from CommonClient import CommonContext, ClientCommandProcessor, get_base_parser, server_loop
 from NetUtils import ClientStatus
@@ -6,6 +7,122 @@ from .tour import GAME, PASS, ITEMS, EVENTS, Season, code
 
 
 class GolfCommands(ClientCommandProcessor):
+    def _cmd_watch(self, suffix: str = ""):
+        """Preview the newest local scorecard. Optionally specify last digits of profile."""
+        ctx = self.ctx
+        self._cmd_unwatch()
+        if not ctx.can_score():
+            self.output(ctx.status())
+            return False
+        try:
+            path = reader.profile(suffix)
+            data = reader.read(path)
+        except Exception:
+            self.output("No readable scorecard. Start local play and try /watch again.")
+            return False
+        identity, name, values = data
+        s = ctx.season
+        stamp, prior = reader.progress(s)
+        self.output(f"{name} | Profile ...{path.stem[-4:]} | Completed: {len(values)} | Scores vs par: {values}")
+        if not reader.matches(name, EVENTS[s.event][1]):
+            self.output("Different course than scheduled. Use manual scoring.")
+            return False
+        if values != prior:
+            self.output("Scorecard differs from this round. Align missing holes manually or wait for a fresh tee save.")
+            return False
+        ctx.preview = (path, data, stamp, len(ctx.history))
+        self.output("Confirm this is your active round with /auto before completing the next hole.")
+        return True
+
+    def _cmd_auto(self):
+        """Enable automatic scoring for the previewed round only."""
+        ctx = self.ctx
+        if not ctx.preview or not ctx.can_score():
+            self.output("Run /watch first.")
+            return False
+        args = ctx.preview
+        ctx.preview = None
+        ctx.watcher = asyncio.create_task(self.monitor(*args))
+        self.output("Auto scoring active for this round. /unwatch stops it.")
+        return True
+
+    def _cmd_unwatch(self):
+        """Stop automatic scoring and return to manual entry."""
+        ctx = self.ctx
+        ctx.preview = None
+        if ctx.watcher:
+            ctx.watcher.cancel()
+            ctx.watcher = None
+            self.output("Auto scoring stopped.")
+        return True
+
+    async def monitor(self, path, initial, stamp, start):
+        ctx = self.ctx
+        previous = None
+        failures = 0
+        try:
+            while ctx.slot and not ctx.exit_event.is_set():
+                await asyncio.sleep(1)
+                if not ctx.season or ctx.season.done or reader.progress(ctx.season)[0] != stamp:
+                    self.output("Round ended. Run /watch at the next tee.")
+                    return
+                if not ctx.can_score():
+                    continue
+                try:
+                    data = await asyncio.to_thread(reader.read, path)
+                    failures = 0
+                except Exception:
+                    previous = None
+                    failures += 1
+                    if failures < 6:
+                        continue
+                    self.output("Scorecard unavailable. Auto scoring stopped.")
+                    return
+                if not ctx.can_score():
+                    continue
+                if data != previous:
+                    previous = data
+                    continue
+                _, prior = reader.progress(ctx.season)
+                values = data[2]
+                if (data[:2] != initial[:2] or values[:len(prior)] != prior
+                        or len(ctx.history) != start or len(values) > ctx.season.holes):
+                    self.output("Round changed or scores differ. Auto scoring stopped.")
+                    return
+                if len(values) > len(prior):
+                    delta = values[len(prior)]
+                    if not self._cmd_score(str(delta)):
+                        return
+                    start += 1
+                    self.output(f"Auto: hole {len(prior)+1}, {delta:+d} vs par")
+        finally:
+            if ctx.watcher is asyncio.current_task():
+                ctx.watcher = None
+
+    def show_table(self, data):
+        if not data:
+            self.output("No results available yet.")
+            return False
+        title, header, rows = data
+        self.output(title)
+        for line in [header] + rows:
+            self.output("  |  ".join(line))
+        return True
+
+    def _cmd_tournament(self):
+        """Live event leaderboard."""
+        from .boards import views
+        return self.show_table(self.ctx.season and views(self.ctx.season)[0])
+
+    def _cmd_cup(self):
+        """Current FedEx Cup points and projected cut."""
+        from .boards import views
+        return self.show_table(self.ctx.season and views(self.ctx.season)[1])
+
+    def _cmd_results(self):
+        """Last completed event, including round totals."""
+        return self.show_table(self.ctx.season and self.ctx.season.last_event)
+
     def _cmd_card(self):
         """Show current event and standings."""
         if self.ctx.season:
@@ -55,6 +172,7 @@ class GolfContext(CommonContext):
     game = GAME
     items_handling = 7
     command_processor = GolfCommands
+    watcher = preview = None
     season = None
     busy = False
     key = None
@@ -86,10 +204,11 @@ class GolfContext(CommonContext):
         if self.can_finish():
             return prefix + "Submit victory"
         if self.can_score():
-            return prefix + "Record score"
+            return prefix + ("Auto active" if self.watcher else "Record score")
         return prefix + "Waiting for Tour Pass"
 
     async def connection_closed(self):
+        GolfCommands(self)._cmd_unwatch()
         self.season = self.key = None
         self.busy = False
         self.message = "Disconnected"
@@ -142,7 +261,13 @@ class GolfContext(CommonContext):
             base_title = "PGA TOUR 2K23 Client"
 
             def build(self):
+                from .panel import Table
                 layout = super().build()
+                self.log_tab = self.screens.current_tab
+                self.previous_season = None
+                self.event_view, self.cup_view = Table(), Table()
+                self.event_tab = self.add_client_tab("Tournament", self.event_view)
+                self.cup_tab = self.add_client_tab("FedEx Cup", self.cup_view)
                 self.card = Label(size_hint_y=None, height=dp(84), halign="center", font_size=dp(15))
                 self.grid.add_widget(self.card, index=1)
                 row = BoxLayout(size_hint_y=None, height=dp(44))
@@ -152,12 +277,16 @@ class GolfContext(CommonContext):
                 self.action = Button(disabled=True, font_size=dp(14))
                 self.action.bind(on_release=self.report)
                 row.add_widget(self.action)
-                for title, command in (("Standings", "/card"), ("Schedule", "/schedule")):
+                for title, command in (("Results", "/results"), ("Schedule", "/schedule")):
                     b = Button(text=title, size_hint_x=None, width=dp(92), font_size=dp(14))
-                    b.bind(on_release=lambda _, c=command: self.commandprocessor(c))
+                    b.bind(on_release=lambda _, c=command: self.show_log(c))
                     row.add_widget(b)
                 self.grid.add_widget(row, index=1)
                 return layout
+
+            def show_log(self, command):
+                self.log_tab.dispatch("on_release")
+                self.commandprocessor(command)
 
             def report(self, button):
                 ctx = self.ctx
@@ -171,10 +300,19 @@ class GolfContext(CommonContext):
                 super().update_texts(dt)
                 ctx = self.ctx
                 s = ctx.season
+                if s is not self.previous_season:
+                    from .boards import views
+                    empty = ("Connect to a golf slot", [], [])
+                    event, cup = views(s) if s else (empty, empty)
+                    self.event_view.show(event)
+                    self.cup_view.show(cup)
+                    self.previous_season = s
                 self.card.text = s.label() + "\n" + s.last if s else "Enter each hole relative to par: birdie -1, par 0, bogey +1"
                 self.action.text = ctx.status()
                 self.action.disabled = not (ctx.can_finish() or ctx.can_score())
-                self.score.disabled = not ctx.can_score()
+                self.score.disabled = not ctx.can_score() or bool(ctx.watcher)
+                if ctx.watcher and not ctx.can_finish():
+                    self.action.disabled = True
 
         return GolfManager
 

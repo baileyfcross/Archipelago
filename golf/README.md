@@ -1,15 +1,15 @@
-# PGA TOUR 2K23 • Archipelago 0.3.1
+# PGA TOUR 2K23 • Archipelago 0.3.3
 
-An independent local stroke-play season. MyCAREER and 2K rankings are unused. The AP client needs a connection to your Archipelago room. It does not read or modify the game. Report each hole yourself.
+An independent local stroke-play season. MyCAREER and 2K rankings are unused. The AP client needs a connection to your Archipelago room. Use manual scoring or the optional local Windows profile reader. The reader never writes to your game. See [leaderboards and commands](Leaderboards.txt).
 
 ## Joining someone else's multiworld
 
-1. Use Golfer-Complete-Both.yaml for the Golfer slot. Send the generator that YAML and pga2k23.apworld. Only put ONE YAML in Players.
-2. Both the generator and player install the same world using Launcher > Install APWorld. Replace 0.3.0 and restart. Keep one copy installed. A fresh generation is required. Old seeds and saves use a different check layout.
+1. Use [Players/Golfer.yaml](Players/Golfer.yaml) for the Golfer slot. Send the generator that YAML and pga2k23.apworld. Only put ONE YAML in Players.
+2. Both the generator and player install the same world using Launcher > Install APWorld. Restart Launcher with one copy installed. Existing 0.3.1 combined-goal rooms can continue.
 3. Open PGA TOUR 2K23 Client. Connect to the host's address and port with slot Golfer and the room password if required. Do not host a separate room.
 4. Select local stroke play. Use the suggested course on the card, or agree on a local substitute if unavailable. Use holes 1–9 for front_nine and holes 1–18 for full_round. Start a fresh round when the round counter advances.
-5. Enter each hole's score relative to par, then click Record score. On a par 4, three strokes is -1, four is 0, five is 1. Never enter your running total. Wait until the next hole appears. Entries are final.
-6. Standings shows points or the four major results. Schedule shows courses and cumulative pass requirements. Commands include /card, /schedule, /score -1, /received and /finish.
+5. For automatic scoring type /watch at the first tee and verify the profile and course before typing /auto. Repeat each round. Use /unwatch to stop. If entering manually, enter each hole's score relative to par, then click Record score. On a par 4, three strokes is -1, four is 0, five is 1. Never enter your running total. Wait until the next hole appears. Entries are final.
+6. The Tournament and FedEx Cup tabs show live scores and standings. Schedule shows courses and cumulative pass requirements. Commands include /card, /schedule, /score -1, /received and /finish.
 7. Click Submit victory when the goal is won. Confirm the server announcement. Rejoin the same room and slot to resume. Wait for Saving to clear before exiting. Use one active client per slot. Score history is stored as shared Archipelago room data and depends on the host retaining the room save.
 
 ## Rules
@@ -32,10 +32,10 @@ Opponent results are seeded by slot, season and event. Each three holes contribu
 - rounds_per_tournament = 1 through 4.
 - opponent_difficulty = easy, normal or hard.
 
-The sample Cup uses 81 checks and eight passes. The Slam uses 36 checks and three passes. Optional solo room ZIPs are for testing only. Host the selected intact ZIP and connect as Golfer.
+The example uses two 18-hole rounds per event, 162 unique checks and eight passes.
 
 ## Development
 
 Use Python 3.13 and the upstream source setup guide. Do not install the packaged world alongside the source module. From the repository root run python golf/build.py to rebuild the APWorld and python golf/test_season.py for the standalone tests. Generate with python Generate.py --player_files_path golf/Players --seed 314.
 
-Live tests automatically submit scores. Use disposable rooms only. For either supplied solo ZIP run python MultiServer.py PATH_TO_ZIP --host 127.0.0.1 --port 38361 --disable_save then python golf/smoke.py 38361 --gui in another terminal. Restart between runs. For the optional paired test ZIP use port 38363 and python golf/pair.py. Both scripts use the actual server and simulated player input.
+Live tests automatically submit scores. Use disposable rooms only. For a freshly generated solo ZIP run python MultiServer.py PATH_TO_ZIP --host 127.0.0.1 --port 38361 --disable_save then python golf/smoke.py 38361 --gui in another terminal. Restart between runs.

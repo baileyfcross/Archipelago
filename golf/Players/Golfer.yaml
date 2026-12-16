@@ -7,8 +7,8 @@ requires:
 PGA TOUR 2K23:
   goal: complete_both
   season_length: medium
-  holes_per_round: front_nine
-  rounds_per_tournament: 1
+  holes_per_round: full_round
+  rounds_per_tournament: 2
   opponent_difficulty: normal
   progression_balancing: 50
   accessibility: full

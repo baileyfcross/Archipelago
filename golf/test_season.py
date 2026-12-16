@@ -1,9 +1,12 @@
 """Pure Python season tests. No Archipelago installation required."""
 import unittest
 from pathlib import Path
-from runpy import run_path
+import sys, types
+pkg = types.ModuleType("offline_golf")
+pkg.__path__ = [str(Path(__file__).resolve().parents[1] / "worlds" / "pga2k23")]
+sys.modules[pkg.__name__] = pkg
 
-Season = run_path(str(Path(__file__).resolve().parents[1] / "worlds/pga2k23/tour.py"))["Season"]
+from offline_golf.tour import Season
 
 
 def make(goal=0, length=0, holes=9, rounds=1, difficulty=1):
