@@ -29,6 +29,35 @@ class TestSeason(unittest.TestCase):
         with self.assertRaises(ValueError):
             s.record(0)
 
+    def test_cup_first(self):
+        for length in range(3):
+            s = make(2, length)
+            for _ in range(len(s.events)):
+                play(s, 4 if s.event == 0 else -1)
+            self.assertTrue(s.cup_won)
+            self.assertFalse(s.done)
+            self.assertEqual(s.event, 0)
+            play(s, 4)
+            self.assertFalse(s.done)
+            self.assertEqual(s.event, 0)
+            play(s, -1)
+            self.assertTrue(s.done)
+            self.assertEqual(len(s.checked), 9 * len(s.events))
+
+    def test_slam_first(self):
+        s = make(2)
+        for _ in range(6):
+            play(s, -1)
+        self.assertEqual(len(s.majors), 4)
+        self.assertFalse(s.done)
+        play(s, 4)
+        self.assertFalse(s.cup_won)
+        self.assertFalse(s.done)
+        for _ in range(7):
+            play(s, 4 if s.event == 1 else -1)
+        self.assertTrue(s.done and s.cup_won)
+        self.assertEqual(len(s.majors), 4)
+
     def test_cut(self):
         s = make()
         for _ in range(4):

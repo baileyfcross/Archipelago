@@ -26,7 +26,7 @@ class GolfWorld(World):
         self.events = route(self.config["goal"], self.config["season_length"])
 
     def fill_slot_data(self):
-        return dict(self.config, golf_version=3)
+        return dict(self.config, golf_version=4 if self.config["goal"] == 2 else 3)
 
     def create_regions(self):
         player = self.player

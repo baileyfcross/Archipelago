@@ -38,6 +38,8 @@ class Season:
         self.holes = config["holes_per_round"]
         self.rounds = config["rounds_per_tournament"]
         self.slam = config["goal"] == 1
+        self.both = config["goal"] == 2
+        self.cup_won = False
         self.year = 0
         self.majors = set()
         self.checked = set()
@@ -52,7 +54,7 @@ class Season:
         self.index = 0
         self.scores = []
         if self.slam:
-            while self.events[self.index] in self.majors:
+            while self.events[self.index] >= 4 or self.events[self.index] in self.majors:
                 self.index += 1
 
     @property
@@ -74,6 +76,10 @@ class Season:
 
     def label(self):
         title = "Career Grand Slam" if self.slam else "FedEx Cup"
+        if self.both:
+            title = "Cup + Slam" if not self.cup_won else "Cup won | Slam"
+            if self.done:
+                return "FedEx Cup and Career Grand Slam won"
         if self.done:
             return title + " won"
         name, course = EVENTS[self.event]
@@ -109,6 +115,13 @@ class Season:
         if e == 10:
             self.last += f" | Adjusted {scores[0]:+d}"
         self.scores = []
+        if e == 10 and rank == 0:
+            self.cup_won = True
+            if self.both and len(self.majors) < 4:
+                self.last += " | Cup won"
+                self.slam = True
+                self.new_year()
+                return
         if (self.slam and len(self.majors) == 4) or (e == 10 and rank == 0):
             self.done = True
             return
@@ -122,7 +135,7 @@ class Season:
                 return
         if self.slam or e == 10:
             remaining = [i for i in range(self.index+1, len(self.events))
-                         if self.events[i] not in self.majors]
+                         if self.events[i] < 4 and self.events[i] not in self.majors]
             if not remaining:
                 self.new_year()
                 return

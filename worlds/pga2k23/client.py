@@ -58,7 +58,7 @@ class GolfContext(CommonContext):
     season = None
     busy = False
     key = None
-    message = "Connect to your 0.3.0 golf slot"
+    message = "Connect to your 0.3.1 golf slot"
 
     @property
     def passes(self):
@@ -100,8 +100,8 @@ class GolfContext(CommonContext):
             self.season = self.key = None
             self.busy = False
             self.config = args.get("slot_data", {})
-            if self.config.get("golf_version") != 3:
-                self.message = "Requires a new seed generated with PGA 0.3.0"
+            if self.config.get("golf_version") not in (3, 4):
+                self.message = "Requires a new seed generated with PGA 0.3.1"
                 return
             self.key = f"PGA3_{self.team}_{self.slot}"
             self.message = "Loading scorecard"

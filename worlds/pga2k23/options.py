@@ -3,10 +3,11 @@ from Options import Choice, Range, PerGameCommonOptions
 
 
 class Goal(Choice):
-    """Win the playoff finale or win each of four distinct majors across seasons."""
+    """Win the playoff finale or win each of four distinct majors across seasons, or require both."""
     display_name = "Goal"
     option_win_fedex_cup = 0
     option_career_grand_slam = 1
+    option_complete_both = 2
     default = 0
 
 

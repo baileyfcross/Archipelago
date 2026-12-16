@@ -1,11 +1,11 @@
-# PGA TOUR 2K23 • Archipelago 0.3.0
+# PGA TOUR 2K23 • Archipelago 0.3.1
 
 An independent local stroke-play season. MyCAREER and 2K rankings are unused. The AP client needs a connection to your Archipelago room. It does not read or modify the game. Report each hole yourself.
 
 ## Joining someone else's multiworld
 
-1. Choose one file from Goals. Both use the slot Golfer. Send the generator that YAML and pga2k23.apworld. Only put ONE YAML in Players.
-2. Both the generator and player install the same world using Launcher > Install APWorld. Replace 0.2.0 and restart. Keep one copy installed. A fresh generation is required. Old seeds and saves use a different check layout.
+1. Use Golfer-Complete-Both.yaml for the Golfer slot. Send the generator that YAML and pga2k23.apworld. Only put ONE YAML in Players.
+2. Both the generator and player install the same world using Launcher > Install APWorld. Replace 0.3.0 and restart. Keep one copy installed. A fresh generation is required. Old seeds and saves use a different check layout.
 3. Open PGA TOUR 2K23 Client. Connect to the host's address and port with slot Golfer and the room password if required. Do not host a separate room.
 4. Select local stroke play. Use the suggested course on the card, or agree on a local substitute if unavailable. Use holes 1–9 for front_nine and holes 1–18 for full_round. Start a fresh round when the round counter advances.
 5. Enter each hole's score relative to par, then click Record score. On a par 4, three strokes is -1, four is 0, five is 1. Never enter your running total. Wait until the next hole appears. Entries are final.
@@ -16,6 +16,8 @@ An independent local stroke-play season. MyCAREER and 2K rankings are unused. Th
 
 These are simplified house rules. Each event gives one check per hole the first time it is played, regardless of score. Additional rounds and subsequent seasons count toward results only. The first event is open. Each Progressive Tour Pass grants the next event in order. Passes persist through seasons. Souvenir Golf Balls are filler. The generator assumes repeat attempts can succeed and requires access to every event. The companion verifies actual results.
 
+**Complete both** requires the Cup and all four major titles in the same multiworld. Wins persist across seasons. Winning the Cup first leaves only the missing majors. Winning all majors first leaves the Cup schedule active. The medium nine-hole schedule has 81 unique checks and eight passes. Extra attempts never duplicate checks.
+
 **FedEx Cup** starts with you and 11 simulated golfers. Short, medium and full seasons have four, six and eight regular events respectively, including four majors. First through twelfth earn 500, 300, 190, 135, 110, 100, 90, 85, 80, 75, 70 and 65 points. The top eight advance to FedEx St. Jude. The top five then reach the BMW Championship. The top three qualify for the TOUR Championship at East Lake. Playoff events award triple points. The three finalists receive a two, one or zero stroke advantage in points order. Lowest adjusted total wins the Cup. Missing a cut or losing the finale starts a new season with fresh points. Ties favor the player, then roster order. Standings show the active field.
 
 **Career Grand Slam** requires a win at the Masters, PGA Championship, U.S. Open and The Open. Wins carry over. Each new season schedules only the missing titles. No playoff or Cup win is required.
@@ -24,7 +26,7 @@ Opponent results are seeded by slot, season and event. Each three holes contribu
 
 ## YAML
 
-- goal = win_fedex_cup or career_grand_slam. Pick one before generation.
+- goal = complete_both, win_fedex_cup or career_grand_slam. Pick one before generation.
 - season_length = short, medium or full. Ignored for the Slam.
 - holes_per_round = front_nine or full_round. Numbers 9 and 18 also work.
 - rounds_per_tournament = 1 through 4.
@@ -34,6 +36,6 @@ The sample Cup uses 81 checks and eight passes. The Slam uses 36 checks and thre
 
 ## Development
 
-Use Python 3.13 and the upstream source setup guide. Do not install the packaged world alongside the source module. From the repository root run python golf/build.py to rebuild the APWorld and python golf/test_season.py for the standalone tests. Generate with python Generate.py --player_files_path golf/Players --seed 310.
+Use Python 3.13 and the upstream source setup guide. Do not install the packaged world alongside the source module. From the repository root run python golf/build.py to rebuild the APWorld and python golf/test_season.py for the standalone tests. Generate with python Generate.py --player_files_path golf/Players --seed 314.
 
 Live tests automatically submit scores. Use disposable rooms only. For either supplied solo ZIP run python MultiServer.py PATH_TO_ZIP --host 127.0.0.1 --port 38361 --disable_save then python golf/smoke.py 38361 --gui in another terminal. Restart between runs. For the optional paired test ZIP use port 38363 and python golf/pair.py. Both scripts use the actual server and simulated player input.
