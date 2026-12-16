@@ -1,12 +1,19 @@
+from __future__ import annotations
+
 import asyncio
-from . import reader
 import logging
-from CommonClient import CommonContext, ClientCommandProcessor, get_base_parser, server_loop
+
+from CommonClient import ClientCommandProcessor, CommonContext, get_base_parser, server_loop
 from NetUtils import ClientStatus
-from .tour import GAME, PASS, ITEMS, EVENTS, Season, code
+from Utils import async_start
+
+from . import reader
+from .tour import EVENTS, GAME, ITEMS, PASS, Season, code
 
 
 class GolfCommands(ClientCommandProcessor):
+    ctx: GolfContext
+
     def _cmd_watch(self, suffix: str = ""):
         """Preview the newest local scorecard. Optionally specify last digits of profile."""
         ctx = self.ctx
@@ -20,18 +27,51 @@ class GolfCommands(ClientCommandProcessor):
         except Exception:
             self.output("No readable scorecard. Start local play and try /watch again.")
             return False
-        identity, name, values = data
+        _identity, name, values = data
         s = ctx.season
+        assert s is not None
         stamp, prior = reader.progress(s)
         self.output(f"{name} | Profile ...{path.stem[-4:]} | Completed: {len(values)} | Scores vs par: {values}")
         if not reader.matches(name, EVENTS[s.event][1]):
             self.output("Different course than scheduled. Use manual scoring.")
             return False
-        if values != prior:
-            self.output("Scorecard differs from this round. Align missing holes manually or wait for a fresh tee save.")
+        if values[: len(prior)] != prior or len(values) > s.holes:
+            self.output("This card conflicts with your round. Use manual scoring.")
             return False
         ctx.preview = (path, data, stamp, len(ctx.history))
-        self.output("Confirm this is your active round with /auto before completing the next hole.")
+        if values != prior:
+            self.output(
+                f"{s.label()} | Missing scores: {values[len(prior) :]}. "
+                "Verify this is the same round, then /catchup to submit."
+            )
+        else:
+            self.output("Confirm this is your active round with /auto before completing the next hole.")
+        return True
+
+    def _cmd_catchup(self):
+        """Submit only the missing holes reviewed with /watch."""
+        ctx = self.ctx
+        if not ctx.preview or not ctx.can_score() or not ctx.season:
+            self.output("Run /watch when ready to score.")
+            return False
+        path, data, stamp, start = ctx.preview
+        ctx.preview = None
+        current, prior = reader.progress(ctx.season)
+        try:
+            unchanged = reader.read(path) == data
+        except Exception:
+            unchanged = False
+        values = data[2]
+        if (
+            not unchanged
+            or current != stamp
+            or start != len(ctx.history)
+            or values[: len(prior)] != prior
+            or not len(prior) < len(values) <= ctx.season.holes
+        ):
+            self.output("No confirmed missing scores. Run /watch again.")
+            return False
+        ctx.submit(list(values[len(prior) :]))
         return True
 
     def _cmd_auto(self):
@@ -39,6 +79,9 @@ class GolfCommands(ClientCommandProcessor):
         ctx = self.ctx
         if not ctx.preview or not ctx.can_score():
             self.output("Run /watch first.")
+            return False
+        if not ctx.season or reader.progress(ctx.season) != (ctx.preview[2], ctx.preview[1][2]):
+            self.output("Review missing holes with /watch and /catchup first.")
             return False
         args = ctx.preview
         ctx.preview = None
@@ -85,8 +128,12 @@ class GolfCommands(ClientCommandProcessor):
                     continue
                 _, prior = reader.progress(ctx.season)
                 values = data[2]
-                if (data[:2] != initial[:2] or values[:len(prior)] != prior
-                        or len(ctx.history) != start or len(values) > ctx.season.holes):
+                if (
+                    data[:2] != initial[:2]
+                    or values[: len(prior)] != prior
+                    or len(ctx.history) != start
+                    or len(values) > ctx.season.holes
+                ):
                     self.output("Round changed or scores differ. Auto scoring stopped.")
                     return
                 if len(values) > len(prior):
@@ -94,7 +141,7 @@ class GolfCommands(ClientCommandProcessor):
                     if not self._cmd_score(str(delta)):
                         return
                     start += 1
-                    self.output(f"Auto: hole {len(prior)+1}, {delta:+d} vs par")
+                    self.output(f"Auto: hole {len(prior) + 1}, {delta:+d} vs par")
         finally:
             if ctx.watcher is asyncio.current_task():
                 ctx.watcher = None
@@ -105,18 +152,20 @@ class GolfCommands(ClientCommandProcessor):
             return False
         title, header, rows = data
         self.output(title)
-        for line in [header] + rows:
+        for line in [header, *rows]:
             self.output("  |  ".join(line))
         return True
 
     def _cmd_tournament(self):
         """Live event leaderboard."""
         from .boards import views
+
         return self.show_table(self.ctx.season and views(self.ctx.season)[0])
 
     def _cmd_cup(self):
         """Current FedEx Cup points and projected cut."""
         from .boards import views
+
         return self.show_table(self.ctx.season and views(self.ctx.season)[1])
 
     def _cmd_results(self):
@@ -151,10 +200,10 @@ class GolfCommands(ClientCommandProcessor):
         if not self.ctx.can_score():
             self.output(self.ctx.status())
             return False
-        self.ctx.busy = True
-        asyncio.create_task(self.ctx.send_msgs([{
-            "cmd": "Set", "key": self.ctx.key, "default": [], "want_reply": True,
-            "operations": [{"operation": "replace", "value": self.ctx.history + [delta]}]}]))
+        if self.ctx.watcher and self.ctx.watcher is not asyncio.current_task():
+            self.output("Stop automatic scoring with /unwatch first.")
+            return False
+        self.ctx.submit([delta])
         return True
 
     def _cmd_finish(self):
@@ -164,7 +213,7 @@ class GolfCommands(ClientCommandProcessor):
             self.output(ctx.status())
             return False
         ctx.finished_game = True
-        asyncio.create_task(ctx.send_msgs([{"cmd": "StatusUpdate", "status": ClientStatus.CLIENT_GOAL}]))
+        async_start(ctx.send_msgs([{"cmd": "StatusUpdate", "status": ClientStatus.CLIENT_GOAL}]))
         return True
 
 
@@ -172,11 +221,17 @@ class GolfContext(CommonContext):
     game = GAME
     items_handling = 7
     command_processor = GolfCommands
-    watcher = preview = None
-    season = None
+    watcher: asyncio.Task | None = None
+    preview: tuple | None = None
+    season: Season | None = None
+    history: list[int]
+    writer: asyncio.Task | None = None
+    response: asyncio.Event | None = None
+    expected_reply = ""
+    timeout_seconds: float = 8
     busy = False
     key = None
-    message = "Connect to your 0.3.1 golf slot"
+    message = "Connect to your golf slot"
 
     @property
     def passes(self):
@@ -184,19 +239,32 @@ class GolfContext(CommonContext):
 
     def can_score(self):
         s = self.season
-        return bool(self.slot and s and not self.busy and not s.done
-                    and self.passes >= s.index and s.checked <= self.checked_locations)
+        return bool(
+            self.slot
+            and s
+            and not self.busy
+            and not s.done
+            and self.passes >= s.index
+            and s.checked <= self.checked_locations
+        )
 
     def can_finish(self):
-        return bool(self.slot and self.season and self.season.done and not self.busy
-                    and not self.missing_locations and not self.finished_game
-                    and self.passes >= len(self.season.events)-1)
+        return bool(
+            self.slot
+            and self.season
+            and self.season.done
+            and not self.busy
+            and not self.missing_locations
+            and not self.finished_game
+            and self.passes >= len(self.season.events) - 1
+        )
 
     def status(self):
         s = self.season
         if not self.slot or not s:
             return self.message
-        prefix = f"Checks {len(self.checked_locations)}/{len(self.server_locations)} | Passes {self.passes}/{len(s.events)-1} | "
+        prefix = f"Checks {len(self.checked_locations)}/{len(self.server_locations)} | "
+        prefix += f"Passes {self.passes}/{len(s.events) - 1} | "
         if self.busy or s.checked - self.checked_locations:
             return prefix + "Saving"
         if self.finished_game:
@@ -207,26 +275,82 @@ class GolfContext(CommonContext):
             return prefix + ("Auto active" if self.watcher else "Record score")
         return prefix + "Waiting for Tour Pass"
 
-    async def connection_closed(self):
+    def submit(self, scores: list[int]):
+        self.busy = True
+        self.preview = None
+        self.writer = asyncio.create_task(self.save(self.history.copy(), scores))
+
+    async def exchange(self, request, reply):
+        self.expected_reply = reply
+        self.response = asyncio.Event()
+        async with asyncio.timeout(self.timeout_seconds):
+            await self.send_msgs([request])
+            await self.response.wait()
+
+    async def save(self, prior, scores):
+        get = {"cmd": "Get", "keys": [self.key]}
+        try:
+            await self.exchange(get, "Retrieved")
+            if not self.season or self.history != prior:
+                GolfCommands(self)._cmd_unwatch()
+                logging.getLogger("Client").warning("Room history changed. Check /card before scoring.")
+                return
+            target = prior + scores
+            try:
+                await self.exchange(
+                    {
+                        "cmd": "Set",
+                        "key": self.key,
+                        "default": [],
+                        "want_reply": True,
+                        "operations": [{"operation": "replace", "value": target}],
+                    },
+                    "SetReply",
+                )
+            except TimeoutError:
+                # A lost reply may still mean the server committed the scores.
+                await self.exchange(get, "Retrieved")
+            if self.history != target:
+                GolfCommands(self)._cmd_unwatch()
+                logging.getLogger("Client").warning("Save differs. Check /card before scoring.")
+        except Exception:
+            GolfCommands(self)._cmd_unwatch()
+            self.season = self.key = None
+            self.message = "Save unconfirmed. Reconnect and check /card."
+            logging.getLogger("Client").exception(self.message)
+        finally:
+            if self.writer is asyncio.current_task():
+                self.busy = False
+                self.writer = self.response = None
+
+    def reset_session(self):
         GolfCommands(self)._cmd_unwatch()
+        if self.writer:
+            self.writer.cancel()
+        self.writer = self.response = None
         self.season = self.key = None
         self.busy = False
+
+    async def connection_closed(self):
+        self.reset_session()
         self.message = "Disconnected"
         await super().connection_closed()
 
     def on_package(self, cmd, args):
         if cmd == "Connected":
-            self.season = self.key = None
-            self.busy = False
+            self.reset_session()
             self.config = args.get("slot_data", {})
             if self.config.get("golf_version") not in (3, 4):
-                self.message = "Requires a new seed generated with PGA 0.3.1"
+                self.message = "Requires compatible slot data from PGA 0.3.1 or later"
                 return
             self.key = f"PGA3_{self.team}_{self.slot}"
             self.message = "Loading scorecard"
-            asyncio.create_task(self.send_msgs([{"cmd":"Get", "keys":[self.key]}]))
-        elif self.key and ((cmd == "Retrieved" and self.key in args["keys"]) or
-                           (cmd == "SetReply" and self.key == args["key"])):
+            async_start(self.send_msgs([{"cmd": "Get", "keys": [self.key]}]))
+        elif self.key and (
+            (cmd == "Retrieved" and self.key in args["keys"]) or (cmd == "SetReply" and self.key == args["key"])
+        ):
+            if self.response and cmd == self.expected_reply:
+                self.response.set()
             values = self.stored_data[self.key]
             if values is None:
                 values = []
@@ -234,7 +358,7 @@ class GolfContext(CommonContext):
                 if not isinstance(values, list):
                     raise ValueError
                 s = Season(self.config)
-                expected = {code(e, h) for e in s.events for h in range(1, s.holes+1)}
+                expected = {code(e, h) for e in s.events for h in range(1, s.holes + 1)}
                 if self.server_locations != expected:
                     raise ValueError
                 for delta in values:
@@ -245,43 +369,49 @@ class GolfContext(CommonContext):
                 return
             if s.last and (not self.season or self.season.last != s.last):
                 logging.getLogger("Client").info(s.last)
-            self.season, self.history, self.busy = s, values, False
+            self.season, self.history = s, values
             if s.checked - self.checked_locations:
-                asyncio.create_task(self.check_locations(s.checked - self.checked_locations))
+                async_start(self.check_locations(s.checked - self.checked_locations))
 
     def make_gui(self):
-        from kvui import GameManager
+        from kvui import GameManager  # isort: skip
+
+        from kivy.metrics import dp
+        from kivy.uix.boxlayout import BoxLayout
         from kivy.uix.button import Button
         from kivy.uix.label import Label
         from kivy.uix.textinput import TextInput
-        from kivy.uix.boxlayout import BoxLayout
-        from kivy.metrics import dp
 
         class GolfManager(GameManager):
+            ctx: GolfContext
             base_title = "PGA TOUR 2K23 Client"
 
             def build(self):
-                from .panel import Table
+                from typing import cast
+
+                from .panel import Table, Widget, widget
+
                 layout = super().build()
-                self.log_tab = self.screens.current_tab
+                self.log_tab = cast(Widget, self.screens.current_tab)
                 self.previous_season = None
                 self.event_view, self.cup_view = Table(), Table()
                 self.event_tab = self.add_client_tab("Tournament", self.event_view)
                 self.cup_tab = self.add_client_tab("FedEx Cup", self.cup_view)
                 self.card = Label(size_hint_y=None, height=dp(84), halign="center", font_size=dp(15))
-                self.grid.add_widget(self.card, index=1)
-                row = BoxLayout(size_hint_y=None, height=dp(44))
-                self.score = TextInput(hint_text="vs par: -1, 0, +1", multiline=False,
-                                       size_hint_x=None, width=dp(155))
+                cast(Widget, self.grid).add_widget(self.card, index=1)
+                row = widget(BoxLayout, size_hint_y=None, height=dp(44))
+                self.score = widget(
+                    TextInput, hint_text="vs par: -1, 0, +1", multiline=False, size_hint_x=None, width=dp(155)
+                )
                 row.add_widget(self.score)
-                self.action = Button(disabled=True, font_size=dp(14))
+                self.action = widget(Button, disabled=True, font_size=dp(14))
                 self.action.bind(on_release=self.report)
                 row.add_widget(self.action)
                 for title, command in (("Results", "/results"), ("Schedule", "/schedule")):
-                    b = Button(text=title, size_hint_x=None, width=dp(92), font_size=dp(14))
+                    b = widget(Button, text=title, size_hint_x=None, width=dp(92), font_size=dp(14))
                     b.bind(on_release=lambda _, c=command: self.show_log(c))
                     row.add_widget(b)
-                self.grid.add_widget(row, index=1)
+                cast(Widget, self.grid).add_widget(row, index=1)
                 return layout
 
             def show_log(self, command):
@@ -302,12 +432,15 @@ class GolfContext(CommonContext):
                 s = ctx.season
                 if s is not self.previous_season:
                     from .boards import views
+
                     empty = ("Connect to a golf slot", [], [])
                     event, cup = views(s) if s else (empty, empty)
                     self.event_view.show(event)
                     self.cup_view.show(cup)
                     self.previous_season = s
-                self.card.text = s.label() + "\n" + s.last if s else "Enter each hole relative to par: birdie -1, par 0, bogey +1"
+                self.card.text = (
+                    s.label() + "\n" + s.last if s else "Enter each hole relative to par: birdie -1, par 0, bogey +1"
+                )
                 self.action.text = ctx.status()
                 self.action.disabled = not (ctx.can_finish() or ctx.can_score())
                 self.score.disabled = not ctx.can_score() or bool(ctx.watcher)
@@ -335,8 +468,9 @@ async def main(args):
 
 
 def launch(*args):
-    from CommonClient import handle_url_arg
     import Utils
+    from CommonClient import handle_url_arg
+
     Utils.init_logging("PGA2K23Client")
     parser = get_base_parser(description="PGA TOUR 2K23 Client")
     parser.add_argument("--name")

@@ -1,7 +1,12 @@
-from BaseClasses import Item, ItemClassification, Location, Region
-from .options import GolfOptions
-from worlds.AutoWorld import World
-from .tour import GAME, PASS, FILLER, EVENTS, route, LOCATIONS, ITEMS
+from typing import ClassVar
+
+from BaseClasses import Item, ItemClassification, Location, Region, Tutorial
+from Options import OptionGroup
+from worlds.AutoWorld import WebWorld, World
+from worlds.LauncherComponents import Component, Type, components
+
+from .options import Difficulty, Goal, GolfOptions, Holes, Length, Rounds
+from .tour import EVENTS, FILLER, GAME, ITEMS, LOCATIONS, PASS, route
 
 
 class GolfItem(Item):
@@ -12,16 +17,52 @@ class GolfHole(Location):
     game = GAME
 
 
+class GolfWeb(WebWorld):
+    tutorials: list[Tutorial] = [  # noqa: RUF012 - AP discovers tutorials on the class
+        Tutorial(
+            "Multiworld Setup Guide",
+            "Connect, play local rounds and recover scores.",
+            "English",
+            "setup_en.md",
+            "setup/en",
+            ["baileyfcross"],
+        )
+    ]
+    bug_report_page = "https://github.com/baileyfcross/Archipelago/issues"
+    option_groups: ClassVar[list[OptionGroup]] = [
+        OptionGroup("Tour settings", [Goal, Length, Holes, Rounds, Difficulty])
+    ]
+    options_presets: dict = {  # noqa: RUF012 - shared WebWorld metadata
+        "Cup and Slam": {
+            "goal": "complete_both",
+            "season_length": "medium",
+            "holes_per_round": "full_round",
+            "rounds_per_tournament": 2,
+            "opponent_difficulty": "normal",
+        }
+    }
+
+
 class GolfWorld(World):
     """Win the FedEx Cup or complete the Career Grand Slam in local stroke play."""
+
     game = GAME
+    web = GolfWeb()
+    # The AP metaclass binds the options type from options_dataclass.
+    options: GolfOptions  # pyright: ignore[reportIncompatibleVariableOverride]
+    item_name_groups: ClassVar[dict] = {"Passes": {PASS}}
+    location_name_groups: ClassVar[dict] = {
+        event: {n for n in LOCATIONS if n.startswith(event + " - ")} for event, _ in EVENTS
+    }
     options_dataclass = GolfOptions
     item_name_to_id = ITEMS
     location_name_to_id = LOCATIONS
 
     def generate_early(self):
-        self.config = {k: getattr(self.options, k).value for k in
-                       ("goal", "season_length", "holes_per_round", "rounds_per_tournament", "opponent_difficulty")}
+        self.config = {
+            k: getattr(self.options, k).value
+            for k in ("goal", "season_length", "holes_per_round", "rounds_per_tournament", "opponent_difficulty")
+        }
         self.config["seed"] = self.random.randrange(2**31)
         self.events = route(self.config["goal"], self.config["season_length"])
 
@@ -55,17 +96,26 @@ class GolfWorld(World):
 
     def set_rules(self):
         # The client verifies play after the final course becomes reachable.
-        self.multiworld.completion_condition[self.player] = lambda state: state.has(PASS, self.player, len(self.events) - 1)
+        self.multiworld.completion_condition[self.player] = lambda state: state.has(
+            PASS, self.player, len(self.events) - 1
+        )
 
 
 def launch_golf(*args):
-    from .client import launch
     from worlds.LauncherComponents import launch_subprocess
+
+    from .client import launch
+
     launch_subprocess(launch, name="PGATour2K23", args=args)
 
 
-from worlds.LauncherComponents import Component, Type, components
-
-components.append(Component("PGA TOUR 2K23 Client", component_type=Type.CLIENT,
-                            func=launch_golf, game_name=GAME, supports_uri=True,
-                            description="Report completed holes and track Tour Passes."))
+components.append(
+    Component(
+        "PGA TOUR 2K23 Client",
+        component_type=Type.CLIENT,
+        func=launch_golf,
+        game_name=GAME,
+        supports_uri=True,
+        description="Report completed holes and track Tour Passes.",
+    )
+)

@@ -1,17 +1,41 @@
+from typing import Any, Protocol, cast
+
+from kivy.graphics import Color, Rectangle
 from kivy.metrics import dp
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.label import Label
 from kivy.uix.scrollview import ScrollView
-from kivy.graphics import Color, Rectangle
+
+
+# Kivy installs widget properties and event bindings dynamically.
+class Widget(Protocol):
+    canvas: Any
+    pos: Any
+    size: Any
+    width: float
+    disabled: bool
+    text: str
+    tint: Any
+    bg: Any
+
+    def add_widget(self, widget: object, index: int = 0) -> None: ...
+    def clear_widgets(self) -> None: ...
+    def bind(self, **events: Any) -> None: ...
+    def setter(self, name: str) -> Any: ...
+    def dispatch(self, event: str) -> None: ...
+
+
+def widget(factory: Any, **kwargs: Any) -> Widget:
+    return cast(Widget, factory(**kwargs))
 
 
 class Table(ScrollView):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self.body = BoxLayout(orientation="vertical", size_hint=(None,None))
+        self.body = widget(BoxLayout, orientation="vertical", size_hint=(None, None))
         self.body.bind(minimum_height=self.body.setter("height"))
         self.add_widget(self.body)
-        self.bind(width=self.resize)
+        cast(Widget, self).bind(width=self.resize)
         self.minimum = dp(500)
         self.cells = []
         self.signature = None
@@ -31,31 +55,43 @@ class Table(ScrollView):
         signature = (len(lines), tuple(header))
         if self.signature != signature:
             self.signature = signature
-            self.minimum = dp(max(500, len(header)*74 + 70))
+            self.minimum = dp(max(500, len(header) * 74 + 70))
             self.resize()
             self.body.clear_widgets()
             self.cells.clear()
             for i, fields in enumerate(lines):
-                row = BoxLayout(size_hint_y=None, height=dp(33 if i else 40))
+                row = widget(BoxLayout, size_hint_y=None, height=dp(33 if i else 40))
                 with row.canvas.before:
-                    row.tint = Color(1,1,1,1)
+                    row.tint = Color(1, 1, 1, 1)
                     row.bg = Rectangle(pos=row.pos, size=row.size)
                 row.bind(pos=self.paint, size=self.paint)
                 self.paint(row)
                 self.body.add_widget(row)
                 self.cells.append((row, []))
                 for j in range(len(fields)):
-                    label = Label(font_size=dp(14), size_hint_x=2 if j == 1 else 1,
-                                  shorten=True, shorten_from="right", halign="center")
-                    label.bind(size=lambda w,v: setattr(w,"text_size",v))
+                    label = Label(
+                        font_size=dp(14),
+                        size_hint_x=2 if j == 1 else 1,
+                        shorten=True,
+                        shorten_from="right",
+                        halign="center",
+                    )
+                    cast(Widget, label).bind(size=lambda w, v: setattr(w, "text_size", v))
                     self.cells[-1][1].append(label)
                     row.add_widget(label)
             self.scroll_y = 1
-        for i, ((row, labels), fields) in enumerate(zip(self.cells, lines)):
-            me = len(fields)>1 and fields[1]=="You"
-            row.tint.rgb = ((.04,.32,.27) if me else (.08,.18,.24) if i<2 else
-                            (.075,.12,.16) if i%2 else (.10,.15,.20))
-            for label, value in zip(labels, fields):
+        for i, ((row, labels), fields) in enumerate(zip(self.cells, lines, strict=False)):
+            me = len(fields) > 1 and fields[1] == "You"
+            row.tint.rgb = (
+                (0.04, 0.32, 0.27)
+                if me
+                else (0.08, 0.18, 0.24)
+                if i < 2
+                else (0.075, 0.12, 0.16)
+                if i % 2
+                else (0.10, 0.15, 0.20)
+            )
+            for label, value in zip(labels, fields, strict=False):
                 label.text = value
-                label.bold = me or i<2
-                label.color = (.55,.91,.83,1) if i==1 else (1,1,1,1)
+                label.bold = me or i < 2
+                label.color = (0.55, 0.91, 0.83, 1) if i == 1 else (1, 1, 1, 1)
