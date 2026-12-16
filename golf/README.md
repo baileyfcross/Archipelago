@@ -1,33 +1,39 @@
-# PGA TOUR 2K23 • 0.2.0
+# PGA TOUR 2K23 • Archipelago 0.3.0
 
-Manual companion for Archipelago 0.6.8 and the tested upstream commit afedf4e9. No game modifications. The player reports each completed hole. Courses are locked in the companion only. Any score counts.
+An independent local stroke-play season. MyCAREER and 2K rankings are unused. The AP client needs a connection to your Archipelago room. It does not read or modify the game. Report each hole yourself.
 
-## Play the included seed
+## Joining someone else's multiworld
 
-1. Install Archipelago 0.6.8 from https://github.com/ArchipelagoMW/Archipelago/releases/tag/0.6.8 with the generator and server. Extract the outer play kit. Leave the AP_*.zip inside intact.
-2. In Archipelago Launcher use Install APWorld and select pga2k23.apworld. Restart Launcher. Keep just one copy of this world installed.
-3. Choose Host and open AP_21683821963091885080.zip. Keep the server window open. Check the displayed port. On a default setup it is 38281.
-4. Choose PGA TOUR 2K23 Client in Launcher. Connect to 127.0.0.1:38281 and enter Golfer when prompted. Use the server's actual port if different.
-5. Play holes 1 through 9 at TPC Deere Run in local stroke play. Press Report once after completing each hole. The button advances when the server acknowledges it. Reports are permanent for this save. To test without playing, use a separate copy of the seed in a new folder.
-6. After nine holes and one Progressive Tour Pass, play TPC Scottsdale. After eighteen holes and two passes, play TPC Sawgrass. Both passes may arrive early. Souvenir Golf Balls are filler. After the last hole press Submit victory and check for the goal announcement.
-7. Reconnect to the same room and slot to resume. Commands include /card, /received, /hole 1 1 and /finish. In a multiworld, other players may hold your passes.
+1. Choose one file from Goals. Both use the slot Golfer. Send the generator that YAML and pga2k23.apworld. Only put ONE YAML in Players.
+2. Both the generator and player install the same world using Launcher > Install APWorld. Replace 0.2.0 and restart. Keep one copy installed. A fresh generation is required. Old seeds and saves use a different check layout.
+3. Open PGA TOUR 2K23 Client. Connect to the host's address and port with slot Golfer and the room password if required. Do not host a separate room.
+4. Select local stroke play. Use the suggested course on the card, or agree on a local substitute if unavailable. Use holes 1–9 for front_nine and holes 1–18 for full_round. Start a fresh round when the round counter advances.
+5. Enter each hole's score relative to par, then click Record score. On a par 4, three strokes is -1, four is 0, five is 1. Never enter your running total. Wait until the next hole appears. Entries are final.
+6. Standings shows points or the four major results. Schedule shows courses and cumulative pass requirements. Commands include /card, /schedule, /score -1, /received and /finish.
+7. Click Submit victory when the goal is won. Confirm the server announcement. Rejoin the same room and slot to resume. Wait for Saving to clear before exiting. Use one active client per slot. Score history is stored as shared Archipelago room data and depends on the host retaining the room save.
 
-## Generate another seed
+## Rules
 
-Install the world on the generator and golfer's client. Place Golfer.yaml in the generator's Players directory along with any other players' YAML files. Use unique slot names and select Generate. Host the new ZIP. The client connects with the slot name in the YAML. The bundled seed is solo.
+These are simplified house rules. Each event gives one check per hole the first time it is played, regardless of score. Additional rounds and subsequent seasons count toward results only. The first event is open. Each Progressive Tour Pass grants the next event in order. Passes persist through seasons. Souvenir Golf Balls are filler. The generator assumes repeat attempts can succeed and requires access to every event. The companion verifies actual results.
 
-## Source development
+**FedEx Cup** starts with you and 11 simulated golfers. Short, medium and full seasons have four, six and eight regular events respectively, including four majors. First through twelfth earn 500, 300, 190, 135, 110, 100, 90, 85, 80, 75, 70 and 65 points. The top eight advance to FedEx St. Jude. The top five then reach the BMW Championship. The top three qualify for the TOUR Championship at East Lake. Playoff events award triple points. The three finalists receive a two, one or zero stroke advantage in points order. Lowest adjusted total wins the Cup. Missing a cut or losing the finale starts a new season with fresh points. Ties favor the player, then roster order. Standings show the active field.
 
-Use the source project OR the installed APWorld in a given installation. Do not load both. From the source root use Python 3.13, follow docs/running from source.md, then run the following in separate terminals as needed.
+**Career Grand Slam** requires a win at the Masters, PGA Championship, U.S. Open and The Open. Wins carry over. Each new season schedules only the missing titles. No playoff or Cup win is required.
 
-    python ModuleUpdate.py
-    python golf/build.py
-    python Generate.py --player_files_path golf/Players --seed 723
-    python Launcher.py
+Opponent results are seeded by slot, season and event. Each three holes contributes -1, 0 or +1 with weights 1, 3 and 1. Easy adds one rival stroke per three holes and hard subtracts one. All rounds count toward the tournament result. Suggested venues are substitutes for the custom schedule.
 
-The build script creates pga2k23.apworld at the repository root. Source Launcher discovers worlds/pga2k23 directly. For a disposable live test start the following server and then run the test in another terminal. It automatically sends all 27 checks. Only use it on the fresh test seed.
+## YAML
 
-    python MultiServer.py output/AP_21683821963091885080.zip --host 127.0.0.1 --port 38351 --disable_save
-    python golf/smoke.py --gui
+- goal = win_fedex_cup or career_grand_slam. Pick one before generation.
+- season_length = short, medium or full. Ignored for the Slam.
+- holes_per_round = front_nine or full_round. Numbers 9 and 18 also work.
+- rounds_per_tournament = 1 through 4.
+- opponent_difficulty = easy, normal or hard.
 
-The test verifies Launcher registration, invalid reports, item receipts, every check and goal submission. Verify the server announces completion. Omit --gui to test commands instead. Restart the disposable server between tests. The logic assumes every available hole can be finished without additional equipment. The generator models victory as access to the finale. The client requires all checks for victory. IDs are provisional for private rooms.
+The sample Cup uses 81 checks and eight passes. The Slam uses 36 checks and three passes. Optional solo room ZIPs are for testing only. Host the selected intact ZIP and connect as Golfer.
+
+## Development
+
+Use Python 3.13 and the upstream source setup guide. Do not install the packaged world alongside the source module. From the repository root run python golf/build.py to rebuild the APWorld and python golf/test_season.py for the standalone tests. Generate with python Generate.py --player_files_path golf/Players --seed 310.
+
+Live tests automatically submit scores. Use disposable rooms only. For either supplied solo ZIP run python MultiServer.py PATH_TO_ZIP --host 127.0.0.1 --port 38361 --disable_save then python golf/smoke.py 38361 --gui in another terminal. Restart between runs. For the optional paired test ZIP use port 38363 and python golf/pair.py. Both scripts use the actual server and simulated player input.

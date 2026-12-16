@@ -1,16 +1,131 @@
 GAME = "PGA TOUR 2K23"
-COURSES = ("TPC Deere Run", "TPC Scottsdale", "TPC Sawgrass")
 PASS = "Progressive Tour Pass"
 FILLER = "Souvenir Golf Ball"
 BASE = 22371000  # provisional IDs for private seeds
 ITEMS = {PASS: BASE, FILLER: BASE + 1}
-LOCATIONS = {f"{course} - Hole {hole}": BASE + 100 + i * 10 + hole
-             for i, course in enumerate(COURSES) for hole in range(1, 10)}
+# Persistent IDs follow event identity, independent of schedule and ordering.
+EVENTS = (
+    ("Masters", "TPC Deere Run"), ("PGA Championship", "TPC Scottsdale"),
+    ("U.S. Open", "TPC Boston"), ("The Open", "The Renaissance Club"),
+    ("Season Opener", "TPC Summerlin"), ("Players", "TPC Sawgrass"),
+    ("Coastal Classic", "TPC River Highlands"), ("Desert Classic", "TPC San Antonio"),
+    ("FedEx St. Jude", "TPC Southwind"), ("BMW Championship", "Wilmington CC"),
+    ("TOUR Championship", "East Lake"))
+RIVALS = ("A. Brooks", "B. Patel", "C. Park", "D. Silva", "E. Torres", "F. Kim",
+          "G. Evans", "H. Reed", "I. Moore", "J. Lee", "K. Hill")
+POINTS = (500, 300, 190, 135, 110, 100, 90, 85, 80, 75, 70, 65)
 
 
-def schedule(passes, checked):
-    for name, address in LOCATIONS.items():
-        if address not in checked:
-            stage = (address - BASE - 100) // 10
-            return name, address if passes >= stage else None
-    return "Tour complete", None
+def code(event, hole):
+    return BASE + 1000 + 20 * event + hole
+
+
+LOCATIONS = {f"{name} - Hole {h}": code(e, h)
+             for e, (name, _) in enumerate(EVENTS) for h in range(1, 19)}
+
+
+def route(goal, length):
+    if goal == 1:
+        return [0, 1, 2, 3]
+    return [[0, 1, 2, 3], [4, 0, 5, 1, 2, 3],
+            [4, 0, 5, 1, 6, 2, 7, 3]][length] + [8, 9, 10]
+
+
+class Season:
+    def __init__(self, config):
+        self.config = config
+        self.events = route(config["goal"], config["season_length"])
+        self.holes = config["holes_per_round"]
+        self.rounds = config["rounds_per_tournament"]
+        self.slam = config["goal"] == 1
+        self.year = 0
+        self.majors = set()
+        self.checked = set()
+        self.done = False
+        self.last = ""
+        self.new_year()
+
+    def new_year(self):
+        self.year += 1
+        self.points = [0] * 12
+        self.field = list(range(12))
+        self.index = 0
+        self.scores = []
+        if self.slam:
+            while self.events[self.index] in self.majors:
+                self.index += 1
+
+    @property
+    def event(self):
+        return self.events[self.index]
+
+    @property
+    def hole(self):
+        return len(self.scores) % self.holes + 1
+
+    def standings(self):
+        return sorted(self.field, key=lambda p: (-self.points[p], p))
+
+    def board(self):
+        if self.slam:
+            return " | ".join(f"{EVENTS[e][0]}: {'won' if e in self.majors else 'open'}" for e in range(4))
+        return "   ".join(f"{rank}. {('You', *RIVALS)[p]} {self.points[p]}"
+                          for rank, p in enumerate(self.standings(), 1))
+
+    def label(self):
+        title = "Career Grand Slam" if self.slam else "FedEx Cup"
+        if self.done:
+            return title + " won"
+        name, course = EVENTS[self.event]
+        return (f"{title}  |  Season {self.year}  |  {name} · {course}\n"
+                f"Round {len(self.scores)//self.holes+1}/{self.rounds}   Hole {self.hole}/{self.holes}"
+                f"   Event {sum(self.scores):+d}   Majors {len(self.majors)}/4")
+
+    def record(self, delta):
+        from random import Random
+        if self.done or type(delta) is not int or not -5 <= delta <= 99:
+            raise ValueError("Invalid score or finished season")
+        e = self.event
+        self.checked.add(code(e, self.hole))
+        self.scores.append(delta)
+        if len(self.scores) < self.holes * self.rounds:
+            return
+        rng = Random(f"{self.config['seed']}:{self.year}:{e}")
+        total = sum(self.scores)
+        scores = {p: sum(rng.choice((-1, 0, 0, 0, 1)) + self.config["opponent_difficulty"] * -1 + 1
+                         for _ in range(len(self.scores)//3)) for p in self.field}
+        scores[0] = total
+        if e == 10:
+            for p, bonus in zip(self.standings(), (2, 1, 0)):
+                scores[p] -= bonus
+        order = sorted(self.field, key=lambda p: (scores[p], p))
+        rank = order.index(0)
+        for i, p in enumerate(order):
+            self.points[p] += POINTS[i] * (3 if e >= 8 else 1)
+        if e < 4 and rank == 0:
+            self.majors.add(e)
+        self.last = (f"{EVENTS[e][0]} {total:+d} | Place {rank+1}/{len(order)} | "
+                     f"Best rival {min(scores[p] for p in order if p):+d}")
+        if e == 10:
+            self.last += f" | Adjusted {scores[0]:+d}"
+        self.scores = []
+        if (self.slam and len(self.majors) == 4) or (e == 10 and rank == 0):
+            self.done = True
+            return
+        if not self.slam and e in (3, 8, 9):
+            cut = {3: 8, 8: 5, 9: 3}[e]
+            self.field = self.standings()[:cut]
+            self.last += f" | Top {cut} advance"
+            if 0 not in self.field:
+                self.last += " | Missed cut"
+                self.new_year()
+                return
+        if self.slam or e == 10:
+            remaining = [i for i in range(self.index+1, len(self.events))
+                         if self.events[i] not in self.majors]
+            if not remaining:
+                self.new_year()
+                return
+            self.index = remaining[0]
+        else:
+            self.index += 1

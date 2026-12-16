@@ -1,0 +1,53 @@
+from dataclasses import dataclass
+from Options import Choice, Range, PerGameCommonOptions
+
+
+class Goal(Choice):
+    """Win the playoff finale or win each of four distinct majors across seasons."""
+    display_name = "Goal"
+    option_win_fedex_cup = 0
+    option_career_grand_slam = 1
+    default = 0
+
+
+class Length(Choice):
+    """Four, six or eight regular events plus playoffs. Slam always has four majors."""
+    display_name = "Season Length"
+    option_short = 0
+    option_medium = 1
+    option_full = 2
+    default = 1
+
+
+class Holes(Choice):
+    """Front nine or full round."""
+    display_name = "Holes Per Round"
+    option_front_nine = 9
+    option_full_round = 18
+    default = 9
+
+
+class Rounds(Range):
+    """Rounds per event. Only the first round sends new checks."""
+    display_name = "Rounds Per Tournament"
+    range_start = 1
+    range_end = 4
+    default = 1
+
+
+class Difficulty(Choice):
+    """Easy and hard adjust each opponent by one stroke per three holes."""
+    display_name = "Opponent Difficulty"
+    option_easy = 0
+    option_normal = 1
+    option_hard = 2
+    default = 1
+
+
+@dataclass
+class GolfOptions(PerGameCommonOptions):
+    goal: Goal
+    season_length: Length
+    holes_per_round: Holes
+    rounds_per_tournament: Rounds
+    opponent_difficulty: Difficulty

@@ -1,47 +1,53 @@
 import asyncio
+import logging
 from CommonClient import CommonContext, ClientCommandProcessor, get_base_parser, server_loop
 from NetUtils import ClientStatus
-from .tour import GAME, PASS, ITEMS, LOCATIONS, schedule
+from .tour import GAME, PASS, ITEMS, EVENTS, Season, code
 
 
 class GolfCommands(ClientCommandProcessor):
-    def _cmd_card(self) -> bool:
-        """Show the next hole and pass count."""
-        ctx = self.ctx
-        if not ctx.slot or ctx.server_locations != set(LOCATIONS.values()):
-            self.output("Connect to a matching golf slot first.")
-            return False
-        passes = sum(item.item == ITEMS[PASS] for item in ctx.items_received)
-        name, address = schedule(passes, ctx.checked_locations)
-        suffix = "" if address else (" (locked)" if ctx.missing_locations else " - use /finish")
-        self.output(f"{len(ctx.checked_locations)}/27 | Passes {passes}/2 | {name}{suffix}")
+    def _cmd_card(self):
+        """Show current event and standings."""
+        if self.ctx.season:
+            self.output(self.ctx.season.label())
+            self.output(self.ctx.season.board())
+            self.output(self.ctx.season.last)
+        self.output(self.ctx.status())
         return True
 
-    def _cmd_hole(self, course: str, hole: str) -> bool:
-        """Report one completed hole, e.g. /hole 1 3 for Deere Run hole 3."""
-        ctx = self.ctx
-        if not self._cmd_card():
-            return False
-        passes = sum(item.item == ITEMS[PASS] for item in ctx.items_received)
-        name, address = schedule(passes, ctx.checked_locations)
-        if not address or course not in ("1", "2", "3") or hole not in tuple("123456789"):
-            return False
-        if name != list(LOCATIONS)[(int(course) - 1) * 9 + int(hole) - 1]:
-            self.output("Report the next hole shown on the card.")
-            return False
-        asyncio.create_task(ctx.check_locations([address]))
+    def _cmd_schedule(self):
+        """List events and suggested local courses."""
+        if self.ctx.season:
+            for i, event in enumerate(self.ctx.season.events):
+                self.output(f"{i} passes: " + " / ".join(EVENTS[event]))
         return True
 
-    def _cmd_finish(self) -> bool:
-        """Declare victory after all 27 checks have been acknowledged."""
-        ctx = self.ctx
-        if not self._cmd_card() or ctx.missing_locations or sum(
-                item.item == ITEMS[PASS] for item in ctx.items_received) < 2:
+    def _cmd_score(self, value: str):
+        """Enter strokes relative to par for this hole, e.g. /score -1 for birdie."""
+        try:
+            delta = int(value)
+        except ValueError:
+            delta = 100
+        if not -5 <= delta <= 99:
+            self.output("Enter an integer from -5 to +99 relative to par.")
             return False
-        asyncio.create_task(ctx.send_msgs([{"cmd": "StatusUpdate",
-                                           "status": ClientStatus.CLIENT_GOAL}]))
+        if not self.ctx.can_score():
+            self.output(self.ctx.status())
+            return False
+        self.ctx.busy = True
+        asyncio.create_task(self.ctx.send_msgs([{
+            "cmd": "Set", "key": self.ctx.key, "default": [], "want_reply": True,
+            "operations": [{"operation": "replace", "value": self.ctx.history + [delta]}]}]))
+        return True
+
+    def _cmd_finish(self):
+        """Report a completed goal once all checks are acknowledged."""
+        ctx = self.ctx
+        if not ctx.can_finish():
+            self.output(ctx.status())
+            return False
         ctx.finished_game = True
-        self.output("Tour complete! Goal submitted.")
+        asyncio.create_task(ctx.send_msgs([{"cmd": "StatusUpdate", "status": ClientStatus.CLIENT_GOAL}]))
         return True
 
 
@@ -49,9 +55,87 @@ class GolfContext(CommonContext):
     game = GAME
     items_handling = 7
     command_processor = GolfCommands
+    season = None
+    busy = False
+    key = None
+    message = "Connect to your 0.3.0 golf slot"
+
+    @property
+    def passes(self):
+        return sum(item.item == ITEMS[PASS] for item in self.items_received)
+
+    def can_score(self):
+        s = self.season
+        return bool(self.slot and s and not self.busy and not s.done
+                    and self.passes >= s.index and s.checked <= self.checked_locations)
+
+    def can_finish(self):
+        return bool(self.slot and self.season and self.season.done and not self.busy
+                    and not self.missing_locations and not self.finished_game
+                    and self.passes >= len(self.season.events)-1)
+
+    def status(self):
+        s = self.season
+        if not self.slot or not s:
+            return self.message
+        prefix = f"Checks {len(self.checked_locations)}/{len(self.server_locations)} | Passes {self.passes}/{len(s.events)-1} | "
+        if self.busy or s.checked - self.checked_locations:
+            return prefix + "Saving"
+        if self.finished_game:
+            return prefix + "Victory submitted"
+        if self.can_finish():
+            return prefix + "Submit victory"
+        if self.can_score():
+            return prefix + "Record score"
+        return prefix + "Waiting for Tour Pass"
+
+    async def connection_closed(self):
+        self.season = self.key = None
+        self.busy = False
+        self.message = "Disconnected"
+        await super().connection_closed()
+
+    def on_package(self, cmd, args):
+        if cmd == "Connected":
+            self.season = self.key = None
+            self.busy = False
+            self.config = args.get("slot_data", {})
+            if self.config.get("golf_version") != 3:
+                self.message = "Requires a new seed generated with PGA 0.3.0"
+                return
+            self.key = f"PGA3_{self.team}_{self.slot}"
+            self.message = "Loading scorecard"
+            asyncio.create_task(self.send_msgs([{"cmd":"Get", "keys":[self.key]}]))
+        elif self.key and ((cmd == "Retrieved" and self.key in args["keys"]) or
+                           (cmd == "SetReply" and self.key == args["key"])):
+            values = self.stored_data[self.key]
+            if values is None:
+                values = []
+            try:
+                if not isinstance(values, list):
+                    raise ValueError
+                s = Season(self.config)
+                expected = {code(e, h) for e in s.events for h in range(1, s.holes+1)}
+                if self.server_locations != expected:
+                    raise ValueError
+                for delta in values:
+                    s.record(delta)
+            except (ValueError, TypeError, KeyError, IndexError):
+                self.season = None
+                self.message = "Incompatible saved scorecard. Contact the host."
+                return
+            if s.last and (not self.season or self.season.last != s.last):
+                logging.getLogger("Client").info(s.last)
+            self.season, self.history, self.busy = s, values, False
+            if s.checked - self.checked_locations:
+                asyncio.create_task(self.check_locations(s.checked - self.checked_locations))
+
     def make_gui(self):
         from kvui import GameManager
         from kivy.uix.button import Button
+        from kivy.uix.label import Label
+        from kivy.uix.textinput import TextInput
+        from kivy.uix.boxlayout import BoxLayout
         from kivy.metrics import dp
 
         class GolfManager(GameManager):
@@ -59,45 +143,40 @@ class GolfContext(CommonContext):
 
             def build(self):
                 layout = super().build()
-                self.action = Button(text="Connect to your golf slot", disabled=True,
-                                     size_hint_y=None, height=dp(48))
+                self.card = Label(size_hint_y=None, height=dp(84), halign="center", font_size=dp(15))
+                self.grid.add_widget(self.card, index=1)
+                row = BoxLayout(size_hint_y=None, height=dp(44))
+                self.score = TextInput(hint_text="vs par: -1, 0, +1", multiline=False,
+                                       size_hint_x=None, width=dp(155))
+                row.add_widget(self.score)
+                self.action = Button(disabled=True, font_size=dp(14))
                 self.action.bind(on_release=self.report)
-                self.grid.add_widget(self.action, index=1)
+                row.add_widget(self.action)
+                for title, command in (("Standings", "/card"), ("Schedule", "/schedule")):
+                    b = Button(text=title, size_hint_x=None, width=dp(92), font_size=dp(14))
+                    b.bind(on_release=lambda _, c=command: self.commandprocessor(c))
+                    row.add_widget(b)
+                self.grid.add_widget(row, index=1)
                 return layout
 
             def report(self, button):
-                command = self.next_command
-                button.disabled = True
-                if command:
-                    self.commandprocessor(command)
+                ctx = self.ctx
+                if ctx.can_finish():
+                    self.commandprocessor("/finish")
+                elif ctx.can_score() and self.score.text.strip():
+                    if self.commandprocessor("/score " + self.score.text.strip()):
+                        self.score.text = ""
 
             def update_texts(self, dt):
                 super().update_texts(dt)
                 ctx = self.ctx
-                self.next_command = None
-                label = "Connect to your golf slot"
-                if ctx.slot and ctx.server_locations == set(LOCATIONS.values()):
-                    passes = sum(item.item == ITEMS[PASS] for item in ctx.items_received)
-                    name, address = schedule(passes, ctx.checked_locations)
-                    label = f"{len(ctx.checked_locations)}/27   |   Passes {passes}/2   |   "
-                    if ctx.finished_game and not ctx.missing_locations:
-                        label += "Tour complete"
-                    elif not ctx.missing_locations and passes >= 2:
-                        label += "Submit victory"
-                        self.next_command = "/finish"
-                    elif address in getattr(ctx, "pending_locations", ()):
-                        label += "Waiting for server"
-                    elif address:
-                        label += "Report " + name
-                        i = list(LOCATIONS).index(name)
-                        self.next_command = f"/hole {i // 9 + 1} {i % 9 + 1}"
-                    else:
-                        label += "Waiting for Tour Pass"
-                self.action.text = label
-                self.action.disabled = not self.next_command
+                s = ctx.season
+                self.card.text = s.label() + "\n" + s.last if s else "Enter each hole relative to par: birdie -1, par 0, bogey +1"
+                self.action.text = ctx.status()
+                self.action.disabled = not (ctx.can_finish() or ctx.can_score())
+                self.score.disabled = not ctx.can_score()
 
         return GolfManager
-
 
     async def server_auth(self, password_requested=False):
         if password_requested and not self.password:

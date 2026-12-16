@@ -1,5 +1,14 @@
 name: Golfer
 game: PGA TOUR 2K23
+requires:
+  version: 0.6.8
+  game:
+    PGA TOUR 2K23: 0.3.0
 PGA TOUR 2K23:
+  goal: win_fedex_cup
+  season_length: medium
+  holes_per_round: front_nine
+  rounds_per_tournament: 1
+  opponent_difficulty: normal
   progression_balancing: 50
   accessibility: full

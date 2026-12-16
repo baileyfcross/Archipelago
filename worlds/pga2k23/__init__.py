@@ -1,7 +1,7 @@
 from BaseClasses import Item, ItemClassification, Location, Region
-from Options import PerGameCommonOptions
+from .options import GolfOptions
 from worlds.AutoWorld import World
-from .tour import GAME, PASS, FILLER, COURSES, LOCATIONS, ITEMS
+from .tour import GAME, PASS, FILLER, EVENTS, route, LOCATIONS, ITEMS
 
 
 class GolfItem(Item):
@@ -13,22 +13,32 @@ class GolfHole(Location):
 
 
 class GolfWorld(World):
-    """Play three front nines and collect two Tour Passes to reach the finale."""
+    """Win the FedEx Cup or complete the Career Grand Slam in local stroke play."""
     game = GAME
-    options_dataclass = PerGameCommonOptions
+    options_dataclass = GolfOptions
     item_name_to_id = ITEMS
     location_name_to_id = LOCATIONS
+
+    def generate_early(self):
+        self.config = {k: getattr(self.options, k).value for k in
+                       ("goal", "season_length", "holes_per_round", "rounds_per_tournament", "opponent_difficulty")}
+        self.config["seed"] = self.random.randrange(2**31)
+        self.events = route(self.config["goal"], self.config["season_length"])
+
+    def fill_slot_data(self):
+        return dict(self.config, golf_version=3)
 
     def create_regions(self):
         player = self.player
         menu = Region("Menu", player, self.multiworld)
         self.multiworld.regions.append(menu)
-        for i, course in enumerate(COURSES):
+        for i, event in enumerate(self.events):
+            course = EVENTS[event][0]
             region = Region(course, player, self.multiworld)
             self.multiworld.regions.append(region)
             menu.connect(region, rule=lambda state, n=i: n == 0 or state.has(PASS, player, n))
             for name, address in LOCATIONS.items():
-                if name.startswith(course + " - "):
+                if name.startswith(course + " - ") and int(name.split()[-1]) <= self.config["holes_per_round"]:
                     region.locations.append(GolfHole(player, name, address, region))
 
     def create_item(self, name):
@@ -39,12 +49,13 @@ class GolfWorld(World):
         return FILLER
 
     def create_items(self):
-        pool = [PASS] * 2 + [FILLER] * (len(LOCATIONS) - 2)
+        count = len(self.events) - 1
+        pool = [PASS] * count + [FILLER] * (len(self.events) * self.config["holes_per_round"] - count)
         self.multiworld.itempool.extend(self.create_item(name) for name in pool)
 
     def set_rules(self):
         # The client verifies play after the final course becomes reachable.
-        self.multiworld.completion_condition[self.player] = lambda state: state.has(PASS, self.player, 2)
+        self.multiworld.completion_condition[self.player] = lambda state: state.has(PASS, self.player, len(self.events) - 1)
 
 
 def launch_golf(*args):
