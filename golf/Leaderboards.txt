@@ -1,0 +1,27 @@
+PGA TOUR 2K23 | 0.4.0 | Client guide
+
+Wait until the last recorded score has saved. Close the golf client and Launcher. Keep a backup of the
+previous APWorld outside the installed worlds folder. Replace the installed pga2k23.apworld using Install
+APWorld, keeping only one copy. Restart Launcher, open PGA TOUR 2K23 Client, and reconnect to the same host
+and slot. Check /card before continuing. If using automatic scoring, run /watch and confirm the scorecard
+matches before /auto. Keep your YAML and room.
+
+Tournament tab
+The highlighted row is you. Thru counts completed holes in the current round. R1 through R4 show round scores
+relative to par. E is even and a dash means the round has not started. The TOUR Championship adds a Start
+column. Total includes that starting advantage. Simulated golfers play at your pace. Each original three-hole
+score adjustment is assigned to one seeded hole within that block. This keeps the exact original final scores.
+Ties use the original player-first ordering. Results shows the most recent finished event in the log.
+
+FedEx Cup tab
+Rank, wins and points are official for the active field. Proj. shows projected rank (points) if the current
+event ended now. In and Outside refer to that projected cut. Points are awarded only at event end. The finale
+is decided by adjusted tournament score. If you win the Cup before finishing the Slam, that final standings
+table stays available. Slam-only slots show major wins instead.
+
+Scroll within either table for the remaining golfers. Commands: /tournament, /cup, /results, /card, /schedule.
+Automatic and manual scoring are unchanged. No historical thresholds, new items, or new checks. Compatible
+with the existing 0.3.1 combined-goal rooms and 0.3.2 list-format score histories. The game itself and the
+host need no update.
+
+If offline holes appear in /watch, confirm the current round and scores before using /catchup.

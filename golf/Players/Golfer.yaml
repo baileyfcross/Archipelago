@@ -1,0 +1,15 @@
+name: Golfer
+game: PGA TOUR 2K23
+requires:
+  version: 0.6.8
+  game:
+    PGA TOUR 2K23: 0.5.0
+PGA TOUR 2K23:
+  goal: complete_both
+  season_length: medium
+  holes_per_round: full_round
+  rounds_per_tournament: 2
+  opponent_difficulty: normal
+  playoff_checks: filler_only
+  progression_balancing: 50
+  accessibility: full
