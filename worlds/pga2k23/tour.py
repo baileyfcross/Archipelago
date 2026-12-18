@@ -14,7 +14,7 @@ EVENTS = (
     ("Coastal Classic", "TPC River Highlands"),
     ("Desert Classic", "TPC San Antonio"),
     ("FedEx St. Jude", "TPC Southwind"),
-    ("BMW Championship", "Wilmington CC"),
+    ("BMW Championship", "Wilmington CC South"),
     ("TOUR Championship", "East Lake"),
 )
 RIVALS = (

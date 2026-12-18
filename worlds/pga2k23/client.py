@@ -103,6 +103,7 @@ class GolfCommands(ClientCommandProcessor):
         ctx = self.ctx
         previous = None
         failures = 0
+        waiting_for_scores = False
         try:
             while ctx.slot and not ctx.exit_event.is_set():
                 await asyncio.sleep(1)
@@ -121,21 +122,40 @@ class GolfCommands(ClientCommandProcessor):
                         continue
                     self.output("Scorecard unavailable. Auto scoring stopped.")
                     return
+                season = ctx.season
+                if not season or season.done or reader.progress(season)[0] != stamp:
+                    self.output("Round ended. Run /watch at the next tee.")
+                    return
                 if not ctx.can_score():
                     continue
                 if data != previous:
                     previous = data
                     continue
-                _, prior = reader.progress(ctx.season)
+                _, prior = reader.progress(season)
                 values = data[2]
-                if (
-                    data[:2] != initial[:2]
-                    or values[: len(prior)] != prior
-                    or len(ctx.history) != start
-                    or len(values) > ctx.season.holes
-                ):
-                    self.output("Round changed or scores differ. Auto scoring stopped.")
+                if data[:2] != initial[:2]:
+                    self.output("The game saved a different course or round. Auto scoring stopped. Run /watch.")
                     return
+                if len(ctx.history) != start:
+                    self.output("The room score history changed. Auto scoring stopped. Run /card and /watch.")
+                    return
+                if len(values) > season.holes:
+                    self.output("The game saved more holes than this round allows. Auto scoring stopped.")
+                    return
+                overlap = min(len(values), len(prior))
+                if values[:overlap] != prior[:overlap]:
+                    self.output("A saved hole score differs from the room. Auto scoring stopped. Run /card and /watch.")
+                    return
+                if len(values) < len(prior):
+                    # A stroke-limit score inferred from the round total can disappear
+                    # while the next hole is in progress. Wait for a complete prefix.
+                    if not waiting_for_scores:
+                        self.output(
+                            "Waiting for the game to confirm earlier holes. Auto scoring will resume when they match."
+                        )
+                    waiting_for_scores = True
+                    continue
+                waiting_for_scores = False
                 if len(values) > len(prior):
                     delta = values[len(prior)]
                     if not self._cmd_score(str(delta)):
@@ -210,7 +230,10 @@ class GolfCommands(ClientCommandProcessor):
         """Report a completed goal once all checks are acknowledged."""
         ctx = self.ctx
         if not ctx.can_finish():
-            self.output(ctx.status())
+            if ctx.season and not ctx.season.done and not ctx.missing_locations:
+                self.output("All checks are complete. Finish your configured golf goal before submitting victory.")
+            else:
+                self.output(ctx.status())
             return False
         ctx.finished_game = True
         async_start(ctx.send_msgs([{"cmd": "StatusUpdate", "status": ClientStatus.CLIENT_GOAL}]))
@@ -256,7 +279,6 @@ class GolfContext(CommonContext):
             and not self.busy
             and not self.missing_locations
             and not self.finished_game
-            and self.passes >= len(self.season.events) - 1
         )
 
     def status(self):
@@ -271,6 +293,8 @@ class GolfContext(CommonContext):
             return prefix + "Victory submitted"
         if self.can_finish():
             return prefix + "Submit victory"
+        if s.done:
+            return prefix + "Waiting for remaining checks"
         if self.can_score():
             return prefix + ("Auto active" if self.watcher else "Record score")
         return prefix + "Waiting for Tour Pass"
