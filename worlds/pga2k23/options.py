@@ -51,6 +51,20 @@ class Difficulty(Choice):
     default = 1
 
 
+class PlayoffChecks(Choice):
+    """Whether the FedEx Cup playoff holes may hold useful items.
+
+    FedEx St. Jude, the BMW Championship and the TOUR Championship only open after you make each cut, so a player
+    who struggles can need several seasons to reach them. filler_only keeps progression and useful items out of
+    those holes so nobody else in the multiworld waits on your standings. any_item lets them hold anything.
+    Career Grand Slam has no playoffs, so this has no effect there."""
+
+    display_name = "Playoff Checks"
+    option_filler_only = 0
+    option_any_item = 1
+    default = 0
+
+
 @dataclass
 class GolfOptions(PerGameCommonOptions):
     goal: Goal
@@ -58,3 +72,4 @@ class GolfOptions(PerGameCommonOptions):
     holes_per_round: Holes
     rounds_per_tournament: Rounds
     opponent_difficulty: Difficulty
+    playoff_checks: PlayoffChecks

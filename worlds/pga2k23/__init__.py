@@ -1,12 +1,12 @@
 from typing import ClassVar
 
-from BaseClasses import Item, ItemClassification, Location, Region, Tutorial
+from BaseClasses import Item, ItemClassification, Location, LocationProgressType, Region, Tutorial
 from Options import OptionGroup
 from worlds.AutoWorld import WebWorld, World
 from worlds.LauncherComponents import Component, Type, components
 
-from .options import Difficulty, Goal, GolfOptions, Holes, Length, Rounds
-from .tour import EVENTS, FILLER, GAME, ITEMS, LOCATIONS, PASS, route
+from .options import Difficulty, Goal, GolfOptions, Holes, Length, PlayoffChecks, Rounds
+from .tour import EVENTS, FILLER, GAME, ITEMS, LOCATIONS, PASS, PLAYOFFS, route
 
 
 class GolfItem(Item):
@@ -30,7 +30,7 @@ class GolfWeb(WebWorld):
     ]
     bug_report_page = "https://github.com/baileyfcross/Archipelago/issues"
     option_groups: ClassVar[list[OptionGroup]] = [
-        OptionGroup("Tour settings", [Goal, Length, Holes, Rounds, Difficulty])
+        OptionGroup("Tour settings", [Goal, Length, Holes, Rounds, Difficulty, PlayoffChecks])
     ]
     options_presets: dict = {  # noqa: RUF012 - shared WebWorld metadata
         "Cup and Slam": {
@@ -39,6 +39,7 @@ class GolfWeb(WebWorld):
             "holes_per_round": "full_round",
             "rounds_per_tournament": 2,
             "opponent_difficulty": "normal",
+            "playoff_checks": "filler_only",
         }
     }
 
@@ -73,14 +74,20 @@ class GolfWorld(World):
         player = self.player
         menu = Region("Menu", player, self.multiworld)
         self.multiworld.regions.append(menu)
-        for i, event in enumerate(self.events):
-            course = EVENTS[event][0]
-            region = Region(course, player, self.multiworld)
+        filler_playoffs = self.options.playoff_checks == PlayoffChecks.option_filler_only
+        for position, event in enumerate(self.events):
+            event_name = EVENTS[event][0]
+            region = Region(event_name, player, self.multiworld)
             self.multiworld.regions.append(region)
-            menu.connect(region, rule=lambda state, n=i: n == 0 or state.has(PASS, player, n))
-            for name, address in LOCATIONS.items():
-                if name.startswith(course + " - ") and int(name.split()[-1]) <= self.config["holes_per_round"]:
-                    region.locations.append(GolfHole(player, name, address, region))
+            # The n-th event in the schedule needs n Tour Passes. The first event is open.
+            menu.connect(region, rule=lambda state, n=position: n == 0 or state.has(PASS, player, n))
+            for hole in range(1, self.config["holes_per_round"] + 1):
+                name = f"{event_name} - Hole {hole}"
+                location = GolfHole(player, name, LOCATIONS[name], region)
+                if filler_playoffs and event in PLAYOFFS:
+                    # Playoff holes also need a high enough finish, which logic cannot see.
+                    location.progress_type = LocationProgressType.EXCLUDED
+                region.locations.append(location)
 
     def create_item(self, name):
         kind = ItemClassification.progression if name == PASS else ItemClassification.filler

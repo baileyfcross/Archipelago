@@ -33,3 +33,8 @@ The client rereads the card before submission. Run /watch again before /auto. Fo
 enter outstanding holes manually. If a save times out, reconnect and verify the next hole before retrying.
 One client per slot is essential because concurrent writes can conflict. Only scores go into room history.
 Do not share your profile file. Automatic scoring needs read access to the local Documents folder.
+
+## Reporting problems
+
+Open an issue at https://github.com/baileyfcross/Archipelago/issues with the client log, your YAML and the
+room's Archipelago version.

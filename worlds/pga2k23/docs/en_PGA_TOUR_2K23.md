@@ -29,6 +29,14 @@ Opponent results are seeded by slot, season and event. Each three holes contribu
 3 and 1. Easy adds one rival stroke per three holes and hard subtracts one. All rounds count toward the
 tournament result. Suggested venues are substitutes for the custom schedule.
 
+**Playoff Checks** decides what the FedEx Cup playoff holes may hold. FedEx St. Jude, the BMW Championship and
+the TOUR Championship only open after you make each cut, which the generator cannot predict. With the default
+filler_only, those holes only receive filler, so other players never wait on your standings. any_item allows
+anything there. Career Grand Slam has no playoffs.
+
+**Scoring is on your honor.** Manual entries are not verified against the game. The optional profile reader
+checks that the scorecard matches the scheduled course and your earlier holes.
+
 ## YAML
 
 - goal = complete_both, win_fedex_cup or career_grand_slam. Pick one before generation.
@@ -36,5 +44,6 @@ tournament result. Suggested venues are substitutes for the custom schedule.
 - holes_per_round = front_nine or full_round. Numbers 9 and 18 also work.
 - rounds_per_tournament = 1 through 4.
 - opponent_difficulty = easy, normal or hard.
+- playoff_checks = filler_only or any_item. Ignored for the Slam.
 
 The combined medium schedule with two full rounds has 162 checks and eight passes. The second round affects standings only.

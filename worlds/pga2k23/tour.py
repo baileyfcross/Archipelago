@@ -30,6 +30,8 @@ RIVALS = (
     "J. Lee",
     "K. Hill",
 )
+# FedEx St. Jude, BMW Championship and TOUR Championship. Reaching them depends on making each cut.
+PLAYOFFS = frozenset({8, 9, 10})
 POINTS = (500, 300, 190, 135, 110, 100, 90, 85, 80, 75, 70, 65)
 
 

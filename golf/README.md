@@ -1,4 +1,4 @@
-# PGA TOUR 2K23 • Archipelago 0.4.0
+# PGA TOUR 2K23 • Archipelago 0.5.0
 
 An independent local stroke-play season. MyCAREER and 2K rankings are unused. The AP client needs a connection
 to your Archipelago room. Use manual scoring or the optional local Windows profile reader. The reader never
@@ -63,6 +63,14 @@ Opponent results are seeded by slot, season and event. Each three holes contribu
 3 and 1. Easy adds one rival stroke per three holes and hard subtracts one. All rounds count toward the
 tournament result. Suggested venues are substitutes for the custom schedule.
 
+**Playoff Checks** decides what the FedEx Cup playoff holes may hold. FedEx St. Jude, the BMW Championship and
+the TOUR Championship only open after you make each cut, which the generator cannot predict. With the default
+filler_only, those holes only receive filler, so other players never wait on your standings. any_item allows
+anything there. Career Grand Slam has no playoffs.
+
+**Scoring is on your honor.** Manual entries are not verified against the game. The optional profile reader
+checks that the scorecard matches the scheduled course and your earlier holes.
+
 ## YAML
 
 - goal = complete_both, win_fedex_cup or career_grand_slam. Pick one before generation.
@@ -70,6 +78,7 @@ tournament result. Suggested venues are substitutes for the custom schedule.
 - holes_per_round = front_nine or full_round. Numbers 9 and 18 also work.
 - rounds_per_tournament = 1 through 4.
 - opponent_difficulty = easy, normal or hard.
+- playoff_checks = filler_only or any_item. Ignored for the Slam.
 
 The combined medium schedule with two full rounds has 162 checks and eight passes. The second round affects standings only.
 
@@ -82,3 +91,16 @@ for the standalone tests. Generate with python Generate.py --player_files_path g
 Live tests automatically submit scores. Use disposable rooms only. For a freshly generated solo ZIP run python
 MultiServer.py PATH_TO_ZIP --host 127.0.0.1 --port 38361 --disable_save then python golf/smoke.py 38361 --gui in
 another terminal. Restart between runs.
+
+python golf/build.py --release ../Release also copies the built APWorld and the sample YAML into the release kit
+folder after checking that the built version matches worlds/pga2k23/archipelago.json.
+
+## Support
+
+Report problems on [GitHub Issues](https://github.com/baileyfcross/Archipelago/issues). Include the client log,
+your YAML and the room's Archipelago version.
+
+## AI disclosure
+
+The pga2k23-review-fixes changes (the playoff_checks option, region cleanup, release build check, documentation
+and tests) were written with Claude, an AI assistant.
